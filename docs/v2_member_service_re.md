@@ -40,7 +40,7 @@ users를 참조하는 FK는 모두 `ON DELETE CASCADE`입니다.
 | provider_uid | VARCHAR(128) | | 소셜 계정 식별자 |
 | nickname | VARCHAR(32) | | |
 | profile_image_url | VARCHAR(512) | NULL | |
-| embedding | TEXT | NULL | 회원 벡터. pgvector 텍스트 형식 `'[0.1,-0.2,…]'` (6.6) |
+| embedding | TEXT | NULL | 회원 벡터. pgvector 텍스트 형식 `'[0.1,-0.2,…]'` 또는 추천 서비스 취향 상태 JSON 문자열 (6.6) |
 | embedding_updated_at | TIMESTAMPTZ | NULL | 벡터 생성 시각 |
 | created_at | TIMESTAMPTZ | now() | |
 | updated_at | TIMESTAMPTZ | now() | |
@@ -404,8 +404,12 @@ API 호출과 이벤트로 알 수 있는 행동은 서버가 남깁니다. 프�
 ### 6.6 회원 벡터
 
 - `users.embedding`은 **TEXT**로 유지합니다. 모델은 선정됐으며 추천 서비스가 모델과 차원을 관리합니다.
-- 저장 형식은 숫자 배열 문자열입니다: `'[0.0123,-0.0456,...]'`. 컬럼 형식 전환은 예정하지 않습니다.
-- 쓰기: `PUT /internal/members/{userId}/embedding`. `[숫자,…]` 형식인지만 검사하고(개수는 검사하지 않음), `embedding_updated_at`을 갱신합니다.
+- 저장 형식은 둘 중 하나입니다. 컬럼 형식 전환은 예정하지 않습니다.
+  - 숫자 배열 문자열: `'[0.0123,-0.0456,...]'`
+  - 추천 서비스 취향 상태 JSON 문자열: `{"vector": [...], "artist_affinity": {...}, ...}` - 추천 서비스가 Redis 취향 상태를 백업하고, Redis 가 비면 이 값으로 복구합니다
+- 쓰기: `PUT /internal/members/{userId}/embedding`, `embedding_updated_at`을 갱신합니다.
+  - `{"embedding": "[숫자,…]"}` - `[숫자,…]` 형식인지만 검사합니다(개수는 검사하지 않음).
+  - 그 밖의 JSON 객체 - 취향 상태로 보고 `vector` 가 유한한 숫자 배열(비어도 됨)인지만 검사한 뒤 문자열 그대로 저장합니다. 512KB 까지, `dimension` 은 `vector` 숫자 개수입니다.
 - 읽기: `GET /internal/members/{userId}/embedding`.
 - AI는 두 API를 Gateway의 서명 경로 `/ingest/members/{userId}/embedding`으로 부릅니다(7장 "AI가 호출하는 방법").
 - 어떤 임베딩 모델로 만들었는지는 AI 서비스가 관리합니다. member에는 모델 컬럼을 두지 않습니다.
@@ -608,7 +612,8 @@ API 호출과 이벤트로 알 수 있는 행동은 서버가 남깁니다. 프�
 | API | 요청 | 응답 |
 |---|---|---|
 | PUT | `{ "embedding": "[0.0123,-0.0456,…]" }` | `{ "userId": 42, "dimension": 1536, "updatedAt": "…" }` |
-| GET | | `{ "userId": 42, "embedding": "[…]" 또는 null, "updatedAt": "…" 또는 null }` |
+| PUT | 취향 상태 `{ "vector": [0.01,…], "artist_affinity": {…}, … }` | `{ "userId": 42, "dimension": 128, "updatedAt": "…" }` |
+| GET | | `{ "userId": 42, "embedding": "[…]" 또는 취향 상태 JSON 문자열 또는 null, "updatedAt": "…" 또는 null }` |
 
 - 검사: 텍스트가 `[숫자,숫자,…]` 형식인지만 확인합니다(NaN, Infinity는 받지 않음). **숫자 개수는 검사하지 않습니다.**
 

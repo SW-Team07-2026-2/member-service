@@ -108,7 +108,7 @@ Base URL = `http://gateway.indie.svc.cluster.local:8080` (로컬 `http://localho
 
 - 대화 복원 시 M26 → `result.messages` 사용. 새로운 질문·답변의 역할과 발화 시각을 정해 M27로 추가합니다. 쿠키·토큰은 메시지에 저장하지 않습니다.
 - 200자를 넘는 질문·응답은 그대로 저장할 수 없습니다. 챗봇 화면·호출부도 이 제한에 맞춰야 합니다. 제한 초과를 저장 성공으로 표시하지 않습니다.
-- 챗봇 저장소에서 앞서 확인한 [장기기억 도구](https://github.com/SW-Team07-2026-2/chatbot-service/blob/main/app/ai/skill.py)는 고정 예시·실패 반환이므로 별도 연결 작업이 필요합니다. 이 작업은 Member API와 문서를 구현한 것이며 챗봇 원격 코드를 변경한 것은 아닙니다.
+- 챗봇 저장소에서 앞서 확인한 [장기기억 도구](https://github.com/SW-Team07-2026-2/ai-service/blob/main/app/ai/skill.py)는 고정 예시·실패 반환이므로 별도 연결 작업이 필요합니다. 이 작업은 Member API와 문서를 구현한 것이며 챗봇 원격 코드를 변경한 것은 아닙니다.
 - 옛 공통 문서의 Redis 6턴·2시간, 챗봇 `main`의 10턴·1시간 설정과 **이 API의 DB 50개 보관 계약을 혼동하지 않습니다**. 이 API를 사용하는 기록에는 Redis·TTL이 없습니다.
 
 구현 근거: [ChatHistoryController](../src/main/java/com/indie/member/domain/user/controller/ChatHistoryController.java), [ChatHistoryRequest](../src/main/java/com/indie/member/domain/user/dto/request/ChatHistoryRequest.java), [ChatMessage](../src/main/java/com/indie/member/domain/user/entity/ChatMessage.java), [ChatHistoryService](../src/main/java/com/indie/member/domain/user/service/ChatHistoryService.java).

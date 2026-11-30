@@ -1,11 +1,10 @@
 package com.indie.member.domain.user.controller;
 
-import com.indie.member.domain.user.dto.request.EmbeddingRequest;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.indie.member.domain.user.dto.response.EmbeddingResponse;
 import com.indie.member.domain.user.dto.response.EmbeddingSaved;
 import com.indie.member.domain.user.service.EmbeddingService;
 import com.indie.member.global.common.response.ApiResponse;
-import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -38,10 +37,13 @@ public class InternalEmbeddingController {
      * 회원 벡터를 저장합니다.
      *
      * @param userId 조회하거나 처리할 회원 ID
-     * @param request 저장할 회원 벡터
+     * @param body {"embedding": "[숫자,...]"} 벡터 텍스트, 또는 추천 서비스 취향 상태 JSON {"vector": [숫자,...], ...}
      */
     @PutMapping
-    public ApiResponse<EmbeddingSaved> save(@PathVariable long userId, @Valid @RequestBody EmbeddingRequest request) {
-        return ApiResponse.onSuccess(embeddingService.save(userId, request.embedding()));
+    public ApiResponse<EmbeddingSaved> save(@PathVariable long userId, @RequestBody JsonNode body) {
+        JsonNode embedding = body.path("embedding");
+        return ApiResponse.onSuccess(embedding.isTextual()
+                ? embeddingService.save(userId, embedding.asText())
+                : embeddingService.saveState(userId, body));
     }
 }

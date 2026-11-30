@@ -186,6 +186,23 @@ class MemberApplicationE2ETest {
                 .isEqualTo("[0.0123,-0.0456,0.0789]");
         assertThat(code(internal(put("/internal/members/" + userId + "/embedding")).content(json(Map.of("embedding", "0.1,0.2"))), 400))
                 .isEqualTo("INVALID_REQUEST");
+        assertThat(code(internal(put("/internal/members/" + userId + "/embedding")).content(json(Map.of("embedding", ""))), 400))
+                .isEqualTo("INVALID_REQUEST");
+
+        // ── 추천 서비스 취향 상태 JSON: 문자열로 보관 -> 조회하면 같은 JSON, vector 가 숫자 배열이 아니면 400 (이전 값 유지)
+        Map<String, Object> state = Map.of("vector", List.of(0.5, -0.25), "artist_affinity", Map.of("36", 37.5),
+                "synced_metric_ids", List.of("m-1"), "metrics_synced_at", 1764528543.5);
+        JsonNode savedState = ok(internal(put("/internal/members/" + userId + "/embedding")).content(json(state)));
+        assertThat(savedState.path("dimension").asInt()).isEqualTo(2);
+        String storedState = ok(internal(get("/internal/members/" + userId + "/embedding"))).path("embedding").asText();
+        assertThat(mapper.readTree(storedState)).isEqualTo(mapper.valueToTree(state));
+        assertThat(code(internal(put("/internal/members/" + userId + "/embedding")).content(json(Map.of("vector", List.of("a")))), 400))
+                .isEqualTo("INVALID_REQUEST");
+        assertThat(code(internal(put("/internal/members/" + userId + "/embedding"))
+                .content(json(Map.of("vector", List.of(), "pad", "x".repeat(600 * 1024)))), 400)).isEqualTo("INVALID_REQUEST");
+        assertThat(ok(internal(get("/internal/members/" + userId + "/embedding"))).path("embedding").asText()).isEqualTo(storedState);
+        assertThat(code(put("/internal/members/" + userId + "/embedding").contentType(MediaType.APPLICATION_JSON)
+                .content(json(state)), 401)).isEqualTo("INTERNAL_TOKEN_REQUIRED");
 
         // ── 콜렉션: 옵션 단위 등록 -> 삭제
         JsonNode collected = ok(user(post("/api/members/collections"), userId)

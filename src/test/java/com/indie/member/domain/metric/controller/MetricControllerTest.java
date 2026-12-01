@@ -3,6 +3,7 @@ package com.indie.member.domain.metric.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.indie.member.domain.metric.dto.request.MetricEvent;
 import com.indie.member.domain.metric.dto.response.MetricAggregate;
+import com.indie.member.domain.metric.dto.response.MetricBulkRow;
 import com.indie.member.domain.metric.dto.response.MetricRow;
 import com.indie.member.domain.metric.entity.MetricTargetType;
 import com.indie.member.domain.metric.entity.MetricType;
@@ -153,6 +154,37 @@ class MetricControllerTest {
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         mvc.perform(get(INTERNAL).param("from", "어제")).andExpect(status().isBadRequest());
         mvc.perform(get(INTERNAL).param("aggregate", "false").param("cursor", "###")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CURSOR"));
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void internalAllMetricsReturnsRowsWithUserId() throws Exception {
+        MetricBulkRow row = new MetricBulkRow(42L, UUID.fromString("01932c6e-7f3a-7b8e-9c1d-2f4a5b6c7d8e"), MetricTargetType.ARTIST,
+                null, MetricType.SEARCH, 1, "{\"keyword\":\"혁오\"}", OffsetDateTime.parse("2026-11-12T15:31:10+09:00"));
+        when(service.allRows(any(), any(), anyList(), isNull(), isNull(), eq(1000)))
+                .thenReturn(new CursorPage<>(List.of(row), "next", true));
+
+        mvc.perform(get("/internal/metrics").param("from", "2026-11-01T00:00:00Z").param("to", "2026-12-01T00:00:00Z")
+                        .param("targetType", "ARTIST").param("limit", "5000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.items[0].userId").value(42))
+                .andExpect(jsonPath("$.result.items[0].targetType").value("ARTIST"))
+                .andExpect(jsonPath("$.result.items[0].targetId").isEmpty())
+                .andExpect(jsonPath("$.result.items[0].metricType").value("SEARCH"))
+                .andExpect(jsonPath("$.result.items[0].metricValue").value(1))
+                .andExpect(jsonPath("$.result.items[0].properties.keyword").value("혁오"))
+                .andExpect(jsonPath("$.result.items[0].occurredAt").exists())
+                .andExpect(jsonPath("$.result.nextCursor").value("next"))
+                .andExpect(jsonPath("$.result.hasNext").value(true));
+
+        verify(service).allRows(OffsetDateTime.parse("2026-11-01T00:00:00Z"), OffsetDateTime.parse("2026-12-01T00:00:00Z"),
+                List.of(MetricTargetType.ARTIST), null, null, 1000);
+    }
+
+    @Test
+    void internalAllMetricsRejectsBadCursor() throws Exception {
+        mvc.perform(get("/internal/metrics").param("cursor", "###")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_CURSOR"));
         verifyNoInteractions(service);
     }

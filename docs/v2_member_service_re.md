@@ -399,6 +399,16 @@ API 호출과 이벤트로 알 수 있는 행동은 서버가 남깁니다. 프�
 - 쿼리 문자열에서 `+`는 공백으로 읽힙니다. `+09:00` 오프셋은 `%2B09:00`으로 보내거나 `Z`(UTC)를 쓰세요.
 
 - 허용한 파라미터만 받습니다. member가 회원 단위로 걸러서 주고, AI가 member DB를 직접 읽지 않습니다.
+**AI 배치 학습용 전체 회원 조회:** `GET /internal/metrics`
+
+| 파라미터 | 설명 |
+|---|---|
+| from, to | 위 표와 같음 (기본 30일, 최대 6개월) |
+| targetType, metricType | 위 표와 같음 |
+| limit, cursor | limit은 기본 100, 최대 1000. 원본 행만, (occurred_at, metric_id) **오름차순** 커서 |
+
+- 응답 행은 회원별 원본 행에 `userId`를 더한 모양입니다. 탈퇴 회원의 행은 회원 삭제와 함께 지워져 나오지 않습니다.
+
 - AI는 member를 직접 부르지 않고 **Gateway의 서명 경로** `GET /ingest/members/{userId}/metrics`로 부릅니다. 기존 `/ingest`와 같은 HMAC 서명이고, 외부(인터넷)에서는 열리지 않습니다. 호출 방법은 7장 "AI가 호출하는 방법"에 있습니다.
 
 ### 6.6 회원 벡터
@@ -471,6 +481,7 @@ API 호출과 이벤트로 알 수 있는 행동은 서버가 남깁니다. 프�
 | `/internal/auth/**` | 유지. `roles`는 `["USER"]` 고정 |
 | GET `/internal/members/{userId}/profile` | 응답에서 `roles`, `status` 제거 |
 | GET `/internal/members/{userId}/metrics` | **신규** AI용. AI는 Gateway `GET /ingest/members/{userId}/metrics`로 호출 (HMAC) |
+| GET `/internal/metrics` | **신규(12/02)** AI 배치 학습용 전체 회원 원본 행. AI는 Gateway `GET /ingest/metrics`로 호출 (HMAC, 회원 데이터 키) |
 | GET, PUT `/internal/members/{userId}/embedding` | **신규** AI용. AI는 Gateway `GET`, `PUT /ingest/members/{userId}/embedding`으로 호출 (HMAC) |
 | GET `/internal/artists/follower-counts?artistIds=1,2` | **신규(11/24)** Catalog `artist.follower_count` 갱신용. `{ items: [{ artistId, followerCount }] }` 요청 순서 · 팔로워가 없으면 0 · 1~500개(넘으면 400). 팔로우 전용 포트 8181 · 내부 토큰 `iss` 는 catalog · concert 만 (`/internal/members/{userId}/follows` 와 같은 규칙 · `FollowsPortFilter`) |
 | GET `/internal/admin/members?q=` · GET `/internal/admin/members/{userId}` | **신규(11/13)** 관리자(Studio CS)용 회원 검색 · 조회. 내부 토큰의 `iss`가 `studio`일 때만 |
@@ -607,6 +618,21 @@ API 호출과 이벤트로 알 수 있는 행동은 서버가 남깁니다. 프�
 
 에러: 401 `INTERNAL_TOKEN_*`, 400 `INVALID_REQUEST`(기간 6개월 초과, from > to, 모르는 enum), 404 `NOT_FOUND`(회원 없음)
 
+#### AI 배치 학습용 전체 회원 조회: `GET /internal/metrics`
+
+파라미터는 6.5 표를 따릅니다 (aggregate 없음, 오름차순).
+
+```json
+"result": { "items": [
+  { "userId": 42, "metricId": "01932c6e-…", "targetType": "ARTIST", "targetId": null, "metricType": "SEARCH",
+    "metricValue": 1, "properties": { "keyword": "혁오" }, "occurredAt": "2026-11-12T15:31:10+09:00" } ],
+  "nextCursor": "…", "hasNext": true }
+```
+
+- 다음 쪽은 응답의 `nextCursor`를 `cursor`로 보냅니다. 마지막 쪽이면 `nextCursor`가 null입니다.
+
+에러: 401 `INTERNAL_TOKEN_*`, 400 `INVALID_REQUEST`(기간 6개월 초과, from > to, 모르는 enum), 400 `INVALID_CURSOR`
+
 #### 회원 벡터: `GET`, `PUT /internal/members/{userId}/embedding`
 
 | API | 요청 | 응답 |
@@ -642,6 +668,7 @@ AI는 member의 `/internal/**`를 직접 부를 수 없습니다(member는 Gatew
 | 호출 | Gateway 경로 | member 내부 API |
 |---|---|---|
 | 메트릭 조회 | `GET /ingest/members/{userId}/metrics?…` | `GET /internal/members/{userId}/metrics` |
+| 전체 회원 메트릭 조회 | `GET /ingest/metrics?…` | `GET /internal/metrics` |
 | 벡터 조회 | `GET /ingest/members/{userId}/embedding` | `GET /internal/members/{userId}/embedding` |
 | 벡터 저장 | `PUT /ingest/members/{userId}/embedding` | `PUT /internal/members/{userId}/embedding` |
 
@@ -789,6 +816,7 @@ AI는 member의 `/internal/**`를 직접 부를 수 없습니다(member는 Gatew
 - 회원 벡터와 메트릭은 **Gateway의 서명 경로**로 부릅니다. 주소·헤더·서명·에러는 7장 "AI가 호출하는 방법"에 있습니다.
   - 회원 벡터: `PUT`/`GET /ingest/members/{userId}/embedding`. pgvector 텍스트 형식이고, 차원과 모델은 AI가 관리합니다. Member는 TEXT 저장을 유지합니다.
   - 메트릭: `GET /ingest/members/{userId}/metrics` (6.5의 파라미터). 원본 이벤트보다 `aggregate=true`를 권장합니다.
+  - 배치 학습용 전체 회원 메트릭: `GET /ingest/metrics` (6.5, 오름차순 커서).
   - **회원 데이터 키가 따로 필요합니다.** 수집기가 쓰는 수집 키로는 열리지 않습니다. 키 ID와 값은 인프라 담당과 정해 Gateway에 `ingest.member-keys.<키 ID>`로 넣습니다(12장).
   - 🔴 2026-11-13 운영 기준 이 키가 Gateway에 마운트되어 있지 않아(기동 로그 `ingest_keys_missing keys=ingest.member-keys`) `/ingest/members/**`는 전부 401입니다. 챗봇도 아직 이 경로를 부르지 않습니다.
 - 장기기억 API(M26, M27) 계약은 같습니다. 탈퇴 409는 없어지고 404가 됩니다.

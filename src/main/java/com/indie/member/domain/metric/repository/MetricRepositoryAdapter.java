@@ -1,6 +1,7 @@
 package com.indie.member.domain.metric.repository;
 
 import com.indie.member.domain.metric.dto.response.MetricAggregate;
+import com.indie.member.domain.metric.dto.response.MetricBulkRow;
 import com.indie.member.domain.metric.dto.response.MetricRow;
 import com.querydsl.core.types.Projections;
 import com.querydsl.core.types.dsl.BooleanExpression;
@@ -96,6 +97,18 @@ public class MetricRepositoryAdapter implements MetricRepository {
     }
 
     @Override
+    public List<MetricBulkRow> findAllRows(Filter filter, MetricCursor cursor, int limit) {
+        return query.select(Projections.constructor(MetricBulkRow.class, userMetricEntity.userId, userMetricEntity.id,
+                        userMetricEntity.targetType, userMetricEntity.targetId, userMetricEntity.metricType,
+                        userMetricEntity.metricValue, userMetricEntity.properties, userMetricEntity.occurredAt))
+                .from(userMetricEntity)
+                .where(range(filter), after(cursor))
+                .orderBy(userMetricEntity.occurredAt.asc(), userMetricEntity.id.asc())
+                .limit(limit)
+                .fetch();
+    }
+
+    @Override
     public int deleteOccurredBefore(OffsetDateTime cutoff, int limit) {
         List<UUID> ids = query.select(userMetricEntity.id)
                 .from(userMetricEntity)
@@ -109,8 +122,12 @@ public class MetricRepositoryAdapter implements MetricRepository {
     }
 
     private static BooleanExpression matches(long userId, Filter filter) {
-        BooleanExpression where = userMetricEntity.userId.eq(userId)
-                .and(userMetricEntity.occurredAt.goe(filter.from()))
+        return userMetricEntity.userId.eq(userId).and(range(filter));
+    }
+
+    /** 기간과 종류 필터 - 회원 조건 없이 */
+    private static BooleanExpression range(Filter filter) {
+        BooleanExpression where = userMetricEntity.occurredAt.goe(filter.from())
                 .and(userMetricEntity.occurredAt.lt(filter.to()));
         if (!filter.targetTypes().isEmpty()) {
             where = where.and(userMetricEntity.targetType.in(filter.targetTypes()));
@@ -128,5 +145,14 @@ public class MetricRepositoryAdapter implements MetricRepository {
         }
         return userMetricEntity.occurredAt.loe(cursor.at())
                 .and(userMetricEntity.occurredAt.lt(cursor.at()).or(userMetricEntity.id.lt(cursor.id())));
+    }
+
+    /** (occurred_at, metric_id) > (cursor.at, cursor.id) - 전체 회원 조회는 오름차순 */
+    private static BooleanExpression after(MetricCursor cursor) {
+        if (cursor == null) {
+            return null;
+        }
+        return userMetricEntity.occurredAt.goe(cursor.at())
+                .and(userMetricEntity.occurredAt.gt(cursor.at()).or(userMetricEntity.id.gt(cursor.id())));
     }
 }

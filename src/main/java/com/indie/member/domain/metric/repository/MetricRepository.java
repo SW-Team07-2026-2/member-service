@@ -1,6 +1,7 @@
 package com.indie.member.domain.metric.repository;
 
 import com.indie.member.domain.metric.dto.response.MetricAggregate;
+import com.indie.member.domain.metric.dto.response.MetricBulkRow;
 import com.indie.member.domain.metric.dto.response.MetricRow;
 import com.indie.member.domain.metric.entity.MetricTargetType;
 import com.indie.member.domain.metric.entity.MetricType;
@@ -20,6 +21,9 @@ public interface MetricRepository {
 
     /** 원본 행 - (occurred_at, metric_id) 내림차순, 커서 다음부터 limit 건 */
     List<MetricRow> findRows(long userId, Filter filter, MetricCursor cursor, int limit);
+
+    /** 전체 회원 원본 행 - (occurred_at, metric_id) 오름차순, 커서 다음부터 limit 건 */
+    List<MetricBulkRow> findAllRows(Filter filter, MetricCursor cursor, int limit);
 
     /** 보관 기간이 지난 행을 limit 건까지 지우고 지운 수를 돌려줍니다 */
     int deleteOccurredBefore(OffsetDateTime cutoff, int limit);

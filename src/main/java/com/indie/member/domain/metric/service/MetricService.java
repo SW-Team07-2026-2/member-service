@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.indie.member.domain.metric.dto.request.MetricEvent;
 import com.indie.member.domain.metric.dto.response.MetricAggregate;
+import com.indie.member.domain.metric.dto.response.MetricBulkRow;
 import com.indie.member.domain.metric.dto.response.MetricRow;
 import com.indie.member.domain.metric.entity.MetricTargetType;
 import com.indie.member.domain.metric.entity.MetricType;
@@ -129,6 +130,27 @@ public class MetricService {
         boolean hasNext = fetched.size() > limit;
         List<MetricRow> items = hasNext ? fetched.subList(0, limit) : fetched;
         MetricRow last = items.isEmpty() ? null : items.get(items.size() - 1);
+        return new CursorPage<>(items, hasNext ? new MetricCursor(last.occurredAt(), last.metricId()).encode() : null, hasNext);
+    }
+
+    /**
+     * AI 배치 학습용 - 전체 회원 원본 행 (오름차순 커서 페이지). 탈퇴 회원 행은 회원 삭제와 함께 지워져 없습니다
+     *
+     * @param from 조회 시작 시각
+     * @param to 조회 종료 시각
+     * @param targetTypes 조회할 행동 대상 종류
+     * @param metricTypes 조회할 행동 종류
+     * @param cursor 다음 조회 시작점을 나타내는 커서
+     * @param limit 최대 조회 개수
+     */
+    @Transactional(readOnly = true)
+    public CursorPage<MetricBulkRow> allRows(OffsetDateTime from, OffsetDateTime to,
+                                             List<MetricTargetType> targetTypes, List<MetricType> metricTypes,
+                                             MetricCursor cursor, int limit) {
+        List<MetricBulkRow> fetched = metricRepository.findAllRows(filter(from, to, targetTypes, metricTypes), cursor, limit + 1);
+        boolean hasNext = fetched.size() > limit;
+        List<MetricBulkRow> items = hasNext ? fetched.subList(0, limit) : fetched;
+        MetricBulkRow last = items.isEmpty() ? null : items.get(items.size() - 1);
         return new CursorPage<>(items, hasNext ? new MetricCursor(last.occurredAt(), last.metricId()).encode() : null, hasNext);
     }
 

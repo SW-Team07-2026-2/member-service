@@ -3,6 +3,7 @@ package com.indie.member.domain.metric;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.indie.member.domain.metric.dto.request.MetricEvent;
 import com.indie.member.domain.metric.dto.response.MetricAggregate;
+import com.indie.member.domain.metric.dto.response.MetricBulkRow;
 import com.indie.member.domain.metric.dto.response.MetricRow;
 import com.indie.member.domain.metric.entity.MetricTargetType;
 import com.indie.member.domain.metric.entity.MetricType;
@@ -188,6 +189,30 @@ class MetricPersistenceTest {
         assertThat(next.items()).extracting(MetricRow::targetId).containsExactly(1L);
         assertThat(next.hasNext()).isFalse();
         assertThat(next.nextCursor()).isNull();
+    }
+
+    /** 전체 회원 원본 행 - (occurred_at, metric_id) 오름차순 커서 페이지, 회원 구분 없이 userId 를 함께 */
+    @Test
+    void allRowsArePagedOldestFirstAcrossMembers() {
+        long other = newUser();
+        OffsetDateTime base = now.minusDays(2);
+        insert(userId, MetricTargetType.ARTIST, 1, MetricType.SHARE, 1, base.plusHours(1));
+        insert(other, MetricTargetType.ARTIST, 2, MetricType.SHARE, 1, base.plusHours(2));
+        insert(userId, MetricTargetType.ALBUM, 3, MetricType.DETAIL_VIEW, 1, base.plusHours(3));
+        insert(other, MetricTargetType.ARTIST, 4, MetricType.SHARE, 1, base.minusDays(40));   // 기간 밖
+
+        CursorPage<MetricBulkRow> first = service.allRows(base, now, null, null, null, 2);
+        assertThat(first.items()).extracting(MetricBulkRow::targetId).containsExactly(1L, 2L);
+        assertThat(first.items()).extracting(MetricBulkRow::userId).containsExactly(userId, other);
+        assertThat(first.hasNext()).isTrue();
+
+        CursorPage<MetricBulkRow> next = service.allRows(base, now, null, null, MetricCursor.decode(first.nextCursor()), 2);
+        assertThat(next.items()).extracting(MetricBulkRow::targetId).containsExactly(3L);
+        assertThat(next.hasNext()).isFalse();
+
+        assertThat(service.allRows(base, now, List.of(MetricTargetType.ALBUM), null, null, 10).items())
+                .extracting(MetricBulkRow::targetId).containsExactly(3L);
+        assertCode(() -> service.allRows(now.minusMonths(7), now, null, null, null, 10), "INVALID_REQUEST");
     }
 
     /** 기간이 뒤집혔거나 보관 기간(6개월)보다 길면 400 */
